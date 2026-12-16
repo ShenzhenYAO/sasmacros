@@ -1,0 +1,282 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /******************************************************************************************
+5          The zip and unzip macro in unix/linux environment.
+6          Created by: Shenzhen YAO
+7          Date: August 24, 2014.
+8          Version: 1.2.0.
+9          LICENSE: MIT standard.
+10         Github repository: https://github.com/ShenzhenYAO/sasmacros.
+11         ******************************************************************************************/
+12
+13
+14         /****************************************************************************************/
+15         /*to zip files in Unix (the remote server)
+16         !!! IN UNIX, EVERYTHING IS CASE SENSATIVE
+17         %UnixZip(
+18         	sPath=,
+19         	source=,
+20         	data=_INFO_,
+21         	tPath=&remoteTargetPath,
+22         	target=_INFO_.zip,
+23         	debug=);
+24
+25         */
+26         %macro UnixZip(sPath=, source=, data=, tPath=, target=, debug=);
+27         	%local sPath tPath data source target debug;
+28
+29         	/*If the source file/data or the target file is not specified, quit */
+30         	%if (%length(&source)=0 and %length(&data) =0) or (%length(&target)=0) %then %do;
+31         		%put >>>  The name of the source/data, and the target file must be specified;
+32         		%goto exit;
+33         	%end;
+34
+35         	/*by default, use the work directory as the source path*/
+36         	%if %length(&sPath)=0 %then %do;
+37         		%put >>>  using path of the work directory as the default source Path;
+38         		%let sPath=%sysfunc(pathname(work));
+39         	%end;
+40         	%else %do;
+41         		/*if there are quotes around the string, strip them*/
+42         		%let sPath=%sysfunc(dequote(&sPath));
+43         	%end;
+44
+45         	/*If there is no slash at the end of sPath, add it
+46         			note that the char '/' must be masked by %bquote()
+47         			Otherwise SAS will treat it as an operend and report error*/
+48         	%if %bquote(%substr(&sPath, %length(&sPath), 1)) ne %bquote(/) %then %do;
+49         		%put >>>  add a slash to the end of the source path;
+50         		%let sPath=&sPath./;
+51         	%end;
+52
+53         	/*by default, use the work directory as the target path*/
+54         	%if %length(&tPath)=0 %then %do;
+55         		%put >>>  using path of the work directory as the default target Path;
+56         		%let tPath=%sysfunc(pathname(work));
+57         	%end;
+58         	%else %do;
+59         		/*if there are quotes around the string, strip them*/
+60         		%let tPath=%sysfunc(dequote(&tPath));
+61         	%end;
+62
+63         	%if %bquote(%substr(&tPath, %length(&tPath), 1)) ne %bquote(/) %then %do;
+64         		%put >>>  add a slash to the end of the target path;
+65         		%let tPath=&tPath./;
+66         	%end;
+67
+68         	/*user can enter source file in var &data, or in var &source
+69         	by default, use the value specified in var &data*/
+70         	%if %length(&data) ne 0 %then %do;
+71         		%let source=&data;
+72         	%end;
+73
+74         	/*by default, add the source file extension name as sas7bdat*/
+75         	%if %index(&source, .)=0 %then %do;
+76         		%let source=&source..sas7bdat;
+77         		%put >>>  source file default extension name (.sas7bdat) added;
+78         	%end;
+79
+80         	/*add the extension name .zip to target file*/
+81         	%if %index(&target, .zip)=0 %then %do;
+82         		%let target=&target..zip;
+83         		%put >>>  target file default extension name (.zip) added;
+84         	%end;
+85
+86         	%let source=%sysfunc(lowcase(&source));
+87         	%let target=%sysfunc(lowcase(&target));
+88
+89         	%put >>>  sourcePath= &sPath;
+90         	%put >>>  source file = &source;
+91         	%put >>>  targetPath= &tPath;
+92         	%put >>>  target file =&target;
+93
+94         	/*No matter the user add/not add quotes, the dequote funciton ensures
+95         		that in the command line the quotes are stripped*/
+96         	/*In the following commands, the option -X is to specify NOT to save extra file attributes
+97         		(note, it is in uppercase -X, not in lower case -x. The latter is for excluding files when zipping)
+98
+99         		If a file is larger than 2 or 4 GB, in the current linux system which uses zip 3.0, the file will be automatically zipped
+100        	as 64 bit format. By default (if not have -X), extra information about the 64 bit format will be saved.
+101        		However, the extra information cannot be read correctly by Windows system. The Windows, although can handle large
+102        	files, fails to recognize the correct size of the original files in 64bit zips by linux. As the result, the Windows often asks for
+103        	PB (1PB= 1 million GB) size of space! This is because Windows has a bug that confuses 32-bit header and 64-bit headers of
+104        	the files. The bug has been there since XP. It witnessed the downhill-going of Microsoft after Steve Ballmer took over,
+105        	as well as the futher sliding down under the leadership of Satya Nadella.
+106
+107        		As Windows is not accountable for solving such problems, the alternative is to use the option -X (i.e., NOT to save
+108        	the extra information of the 64 bit format). Without the extra information, it is way easier for Windows to identify
+109        	the correct file size!
+110
+111        		ref.
+112        		https://ardamis.com/2011/07/28/native-windows-compressed-folders-utility-5-99-pb/
+113        		https://www.linux.org/docs/man1/zip.html*/
+114        	data _null_;
+115        		command2 =trim(
+116        		"zip -j -X " ||trim(symget('tPath')) || trim(symget('target')) || " " || trim(symget('sPath')) || trim(symget('source'))
+117        			);
+118        		command = 'zip -j -X /SAS/Shenzhen/Projects/p1/pt_newdrugs.zip /SAS/Shenzhen/Projects/p1/Source/pt_newdrugs.sas7bdat';
+119        		call system(command2);
+120        	run;
+121        %exit:
+122        %mend UnixZip;
+123        /****************************************************************************************/
+124        /*the following macro helps exract files from a zip file on SAS server (unix)
+125        !!! IN UNIX, EVERYTHING IS CASE SENSATIVE
+126        by default, the sPath/tPath is the location of the work directory
+127        by default, the zip file's extention is zip
+128        by default, the zipped extention name is sas7bdat
+129        the sPath/tPath can be specified with or without quate symbols
+130        if the zipped file is not specified, all files in the zip will be extracted, and the extracted files
+131        	cannot be renamed as a bat
+132        if the zipped file is not specified, the extracted file, even is a single file,
+133        	cannot be renamed (even if the target file is specified using a different name)
+134
+135
+136        example:
+137        %UnixUnZip(
+138        	sPath=/SAS/Shenzhen/Projects/p1/Source,
+139        	zip=try,
+140        	zipped=try,
+141        	tPath=/SAS/Shenzhen/Projects/p1/Source/,
+142        	target=try1
+143        );
+144        */
+145        %macro UnixUnZip(sPath=, zip=, zipped=, tPath=, target=, debug=);
+146        	%local sPath zip zipped tPath target debug;
+147
+148        	/*If the zip name is not specified, quit */
+149        	%if %length(&zip)=0 %then %do;
+150        		%put >>>  The name of the zip must be specified;
+151        		%goto exit;
+152        	%end;
+153
+154        	/*add the extension name .zip to the zip*/
+155        	%if %index(&zip, .zip)=0 %then %do;
+156        		%let zip=&zip..zip;
+157        		%put >>>  the zip file default extension name (.zip) added;
+158        	%end;
+159
+160        	/*by default, use the work directory as the source path*/
+161        	%if %length(&sPath)=0 %then %do;
+162        		%put >>>  using path of the work directory as the default source Path;
+163        		%let sPath=%sysfunc(pathname(work));
+164        	%end;
+165        	%else %do;
+166        		/*if there are quotes around the string, strip them*/
+167        		%let sPath=%sysfunc(dequote(&sPath));
+168        	%end;
+169
+170        	/*If there is no slash at the end of sPath, add it
+171        			note that the char '/' must be masked by %bquote()
+172        			Otherwise SAS will treat it as an operend and report error*/
+173        	%if %bquote(%substr(&sPath, %length(&sPath), 1)) ne %bquote(/) %then %do;
+174        		%put >>>  add a slash to the end of the source path;
+175        		%let sPath=&sPath./;
+176        	%end;
+177
+178        	/*by default, use the work directory as the target path*/
+179        	%if %length(&tPath)=0 %then %do;
+180        		%put >>>  using path of the work directory as the default target Path;
+181        		%let tPath=%sysfunc(pathname(work));
+182        	%end;
+183        	%else %do;
+184        		/*if there are quotes around the string, strip them*/
+185        		%let tPath=%sysfunc(dequote(&tPath));
+186        	%end;
+187
+188        	%if %bquote(%substr(&tPath, %length(&tPath), 1)) ne %bquote(/) %then %do;
+189        		%put >>>  add a slash to the end of the target path;
+190        		%let tPath=&tPath./;
+191        	%end;
+192
+193        	/*by default, add the zipped file extension name as sas7bdat*/
+194        	%if %index(&zipped, .)=0 and %length(&zipped) ne 0 %then %do;
+195        		%let zipped=&zipped..sas7bdat;
+196        		%put >>> the zipped file default extension name (.sas7bdat) added;
+197        	%end;
+198
+199        	/*if the target file is not specified*/
+200        	%if %length(&target) =0 %then %do;
+201        		/*1. if the zipped file is specified, let target=zipped*/
+202        		%if %length(&zipped) ne 0 %then %do;
+203        			%put >>>  be default, set target = the zipped file, &zipped;
+204        			%let target=&zipped;
+205        		%end;
+206        		%else %do;
+207        			/*2. if the zipped file is not specified, there are more than 1 file
+208        				to be extracted. There is no need to specify target file names*/
+209        		%end;
+210        	%end;
+211
+212        	/*if the zipped file is not specified (implying to extract all files from the zip),
+213        			let target = nothing, so as to be aligned with the setting in the zipped*/
+214        	%if %length(&zipped)=0 %then %do;
+215        		%let target=;
+216        	%end;
+217
+218        	/*by default, add the target file extension name as sas7bdat*/
+219        	%if %index(&target, .)=0 and %length(&target) ne 0 %then %do;
+220        		%let target=&target..sas7bdat;
+221        		%put >>> the target file default extension name (.sas7bdat) added;
+222        	%end;
+223
+224        	%if %length(&zipped) ne 0 %then %do;
+225        		%let zipped=%sysfunc(lowcase(&zipped));
+226        	%end;
+227        	%if %length(&target) ne 0 %then %do;
+228        		%let target=%sysfunc(lowcase(&target));
+229        	%end;
+230
+231        	%put >>>  sourcePath= &sPath;
+232        	%put >>>  the zip file = &zip;
+233        	%put >>>  the zipped file = &zipped;
+234        	%put >>>  targetPath= &tPath;
+235        	%put >>>  target file =&target;
+236
+237        	/*No matter the user add/not add quotes, the dequote funciton ensures
+238        		that in the command line the quotes are stripped
+239        		wrap the folder name and the file name with apostrophes ''
+240        		if the names contain '-' or '()', the apostrophes ensure that the unix command read the folder names
+241        			correctly and won't treat '-' as sort of options
+242        	*/
+243        	data UnixUnZip_tmp1;
+244        		step1 =	"unzip '" ||trim(symget('sPath')) || trim(symget('zip')) || "' "
+245            	|| trim(symget('zipped')) || " -d '" ||trim(symget('tPath')) || "'";
+246
+247        		step1a = 'unzip /SAS/Shenzhen/Projects/p1/Source/try.zip try.sas7bdat -d /SAS/Shenzhen/Projects/p1/Source/';
+248        		step2a = 'mv /SAS/Shenzhen/Projects/p1/Source/try.sas7bdat /SAS/Shenzhen/Projects/p1/Source/try1.sas7bdat';
+249        		call system(step1);
+250        		/*Only excute the step2 (rename) if the zipped and the target are different*/
+251        		%if &zipped ne &target and %length(&zipped) ne 0 %then %do;
+252        			step2="mv '" ||trim(symget('tPath')) || trim(symget('zipped')) || "' '"
+253        			||trim(symget('tPath')) ||trim(symget('target')) ||"'";
+254        			call system(step2);
+255        		%end;
+256        	run;
+257        %exit:
+258
+259        	%if &debug ne 1 %then %do;
+260        		proc datasets nolist;
+261        			delete UnixUnZip_tmp:;
+262        		run;
+263        	%end;
+264        %mend UnixUnZip;
+265
+266        %UnixZip(sPath=/data/src, tPath=/data/out);
+>>>  The name of the source/data, and the target file must be specified
+267        %UnixZip(source=demo, target=);
+>>>  The name of the source/data, and the target file must be specified
+268        %UnixUnZip(sPath=/data/out, tPath=/data/restored);
+>>>  The name of the zip must be specified
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+NOTE: PROCEDURE DATASETS used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+

@@ -1,0 +1,219 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /******************************************************************************************
+5          The zip and unzip macro in windows environment.
+6          Created by: Shenzhen YAO
+7          Date: August 24, 2014.
+8          Version: 1.2.0.
+9          LICENSE: MIT standard.
+10         Github repository: https://github.com/ShenzhenYAO/sasmacros.
+11         ******************************************************************************************/
+12
+13         /*Instructions and examples*/
+14         %macro example;
+15         	%let targetPath =C:\Users\Z70\Desktop\Canada DPD\database;
+16         	%let srcPath = C:\Users\Z70\Desktop\Canada DPD\database;
+17
+18         	/*zip a SAS data set from a specific path to the target path*/
+19         	%vbsZip(
+20         		tgtDir=&targetPath,
+21         		zipFile=dpd.zip,
+22         		srcFile=dpd.sas7bdat,
+23         		srcDir=&srcPath /*from a source path that is NOT the working directory*/
+24         	);
+25
+26         	/*unzip a SAS data set to the work directory */
+27         	%vbsUnzip(
+28         		zipFile=%str(&srcPath.\dpd.zip), /*with full path, zip name and zip extension name*/
+29         		srcFile=%str(dpd.sas7bdat) /*with the extension name .sas7bdat*/
+30         	);
+31         	proc print data=work.dpd (obs=10);run;
+32
+33         	/*zip a SAS data set from the SAS work directory to the target path*/
+34         	%vbsZip(
+35         		tgtDir=&targetPath,
+36         		zipFile=dpd1.zip,
+37         		srcFile=dpd.sas7bdat,
+38         		srcDir= /*if srcDir is not specified, the macro looks for the data set from the working directory*/
+39         	);
+40         %mend example;
+41
+42
+43         /****************************************************************************************/
+44         /*
+45         vbsZip a single file into a new zip (the existing zip file will be overwritten)
+46         By default, the source directory (srcDir) = the SAS work directory
+47         example:
+48         %vbsZip(tgtDir=c:\Users\z70\Desktop, zipFile=new.zip,
+49         srcFile=0914.wma, srcDir=c:\Users\z70\Desktop);
+50         */
+51         %macro vbsZip(tgtDir=, zipFile=, srcFile=, srcDir=);
+52         	%local tgtDir zipFile srcFile srcDir overWrite tPath tZip sPath sFile;
+53         	%if %length(&zipFile) = 0 or %length(&srcFile)=0 %then %goto exit;
+54         	%if %length(&srcFile) ne 0 and %index(&srcFile, .) =0 %then %let srcFile=&srcFile..sas7bdat;
+55         	%put >>>  &srcFile;
+56
+57         	/*by default, set the target folder to the physical location of the SAS temp 'work' folder*/
+58         	%if %length(&srcDir) = 0 %then %do;
+59         		%let srcDir=%sysfunc(pathname(work));
+60         		%let srcDir=%substr(&srcDir, 1, %length(&srcDir));
+61         	%end;
+62
+63         	%if %length(&tgtDir) =0 %then %do;
+64         		%let tgtDir=&srcDir;
+65         	%end;
+66
+67         	%put >>>  so far so good;
+68         	/*remove the tailing backslash \ from the tgtDir and srcDir*/
+69         	%if %substr(&srcDir, %length(&srcDir), 1)=\ %then %do;
+70         		%let srcDir=%substr(&srcDir, 1, %eval(%length(&srcDir)-1));
+71         	%end;
+72         	%if %substr(&tgtDir, %length(&tgtDir),1)=\ %then %do;
+73         		%let tgtDir=%substr(&tgtDir, 1, %eval(%length(&tgtDir)-1));
+74         	%end;
+75
+76         	/*if the zipfile does not have an extension name, add .zip*/
+77         	%if %eval(%sysfunc(lowcase(%substr(&zipFile, %length(&zipFile)-3, 4
+78         																)
+79         												)
+80         									)
+81         					ne .zip	)=1 %then %do;
+82         		%let zipFile=&zipFile..zip;
+83         	%end;
+84
+85         	%put >>>  &srcDir;
+86         	%put >>>  &tgtDir;
+87         	%put >>>  &srcfile;
+88         	%put >>>  &zipFile;
+89
+90         	/*delete the existing tmp vbs file*/
+91         	%if %sysfunc(fileExist(&srcDir.\vbsZiptmp.vbs)) %then %do;
+92         		x "del ""&srcDir.\vbsZiptmp.vbs";
+93         	%end;
+94         	/*assign filename vbspt to the temporary vbs file*/
+95         	filename vbspt "&srcDir.\vbsZiptmp.vbs";
+96
+97         	/*%bquote works for unmated quotes, also, it resolves variables*/
+98         	%let tPath=%bquote('TargetPath="&tgtDir"');
+99         	%let tZip=%bquote('TargetZip="&zipFile"');
+100        	%let sPath=%bquote('SourcePath="&srcDir"');
+101        	%let sFile=%bquote('SourceFile="&srcFile"');
+102
+103        	/*write lines into the tmp vbs file*/
+104        	data _null_;
+105        		file vbspt;
+106        		put 'Set FSO=createObject("Scripting.FileSystemObject")';
+107        		put 'Set objShell=CreateObject("Shell.Application")';
+108        		/*the bquote contents must be unquoted*/
+109        		put %unquote(&tPath);
+110        		put %unquote(&tZip);
+111        		put %unquote(&sPath);
+112        		put %unquote(&sFile);
+113        		put 'theTarget=TargetPath & "\" & TargetZip';
+114        		put ' Set file = fso.CreateTextFile(theTarget, True)';
+115        		put ' file.write("PK" & chr(5) & chr(6) & string(18, chr(0)))';
+116        		put ' file.close';
+117        		put 'set objTarget=objShell.Namespace(theTarget)';
+118        		put 'set objSource=objShell.Namespace(SourcePath)';
+119        		put 'objTarget.CopyHere objSource.Items.Item(SourceFile)';
+120        		put 'do until objTarget.items.count=1';
+121        		put ' wscript.sleep 1000';
+122        		put 'loop';
+123        		put 'Set FSO=Nothing';
+124        		put 'Set objShell=Nothing';
+125        		put 'Set objSource=Nothing';
+126        		put 'Set objTarget=Nothing';
+127        	run;
+128
+129        	/*use x commands to run vbs script*/
+130        	x "%str(cscript.exe %"&srcDir.\vbsZiptmp.vbs %")";
+131
+132        	/*delete the existing tmp vbs file*/
+133        	%if %sysfunc(fileExist(&srcDir.\vbsZiptmp.vbs)) %then %do;
+134        		x "del ""&srcDir.\vbsZiptmp.vbs";
+135        	%end;
+136        	filename vbspt clear;
+137        %exit:
+138        %mend vbsZip;
+139        /****************************************************************************************/
+140
+141        /*
+142        This macro is better then 62 'unzip', as it does not require to clumsily open excel files.
+143        Example:
+144
+145        %vbsUnzip(
+146        	tgtDir=S:\inbox,
+NOTE: The quoted string currently being processed has become more than 262 bytes long.  You might have unbalanced quotation marks.
+147        	zipFile=%str(S:\Master Datasets\zips\md.zip),
+148        	srcFile=%str(msbdoc.sas7bdat)
+149        );
+150        */
+151
+152        %macro vbsUnzip(tgtDir=,zipFile=,srcFile=, overWrite=);
+153        	%local tgtDir zipFile srcFile objT objS overWrite ;
+154
+155        	/*by default, set the target folder to the physical location of the SAS temp 'work' folder*/
+156        	%if %length(&tgtDir )=0 %then %do;
+157        		%let tgtDir=%sysfunc(pathname(work));
+158        		%let tgtDir=%substr(&tgtDir, 1, %length(&tgtDir));
+159        	%end;
+160
+161        	/*delete the existing tmp vbs file*/
+162        	%if %sysfunc(fileExist(&tgtDir.\vbsUnziptmp.vbs)) %then %do;
+163        		x "del ""&tgtDir.\vbsUnziptmp.vbs"" ";
+164        	%end;
+165
+166        	/*assign filename vbspt to the temporary vbs file*/
+167        	filename vbspt "&tgtDir.\vbsUnziptmp.vbs";
+168
+169        	/*create a string to set objTarget terms*/
+170        	%let objT = %str(%'set objTarget=objShell.Namespace%(%")&tgtDir%str(%"%)%');
+171        	%let objT = %substr(&objT, 1, %length(&objT));
+172        	%put >>> objT=&objT;
+173
+174        	/*create a string to set objSource terms*/
+175        	%let objS = %str(%'set objSource = objShell.Namespace%(%")&zipFile%str(%"%).items.item%(%")&srcFile%str(%"%)%');
+176        	%let objS = %substr(&objS, 1, %length(&objS));
+177        	%put >>> objS=&objS;
+178
+179        	%if %length(&overWrite)=0 %then %let overWrite =1;
+180
+181        	%put >>> overWrite=&overWrite;
+182
+183        	/*write lines into the tmp vbs file*/
+184        	data _null_;
+185        		file vbspt;
+186        		put 'Set FSO=createObject("Scripting.FileSystemObject")';
+187        		put 'Set objShell = CreateObject("Shell.Application")';
+188        		put &objT;
+189        		put &objS;
+190        		%if &overWrite=1 %then %do;
+191        			put 'objTarget.CopyHere objSource, 16'; /*256 = ask before overwriting, 16=always overwrite*/
+192        		%end;
+193        		%else %do;
+194        			put 'objTarget.CopyHere objSource, 256'; /*256 = ask before overwriting, 16=always overwrite*/
+195        		%end;
+196        		put 'Set FSO=Nothing';
+197        		put 'Set objShell=Nothing';
+198        		Put 'Set objSource=Nothing';
+199        		Put 'Set objTarget=Nothing';
+200        	run;
+201
+202        	/*use x command to run vbs script*/
+203        	x "%str(cscript.exe %"&tgtDir.\vbsUnziptmp.vbs %")";
+204
+205        	/*delete the tmp vbs script file*/
+206        	%if %sysfunc(fileExist(&tgtDir.\vbsUnziptmp.vbs)) %then %do;
+207        		x "del ""&tgtDir.\vbsUnziptmp.vbs"" ";
+208        	%end;
+209
+210        %mend vbsUnzip;
+211        /****************************************************************************************/
+212
+213
+214        %vbsZip(tgtDir=/tmp, srcFile=demo.sas7bdat);
+215        %vbsZip(tgtDir=/tmp, zipFile=demo.zip);
+216        %put NOTE: guard clauses returned without side effects;
+NOTE: guard clauses returned without side effects

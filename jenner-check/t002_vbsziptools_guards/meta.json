@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_vbsziptools_guards",
+  "source_file": "macros/vbsziptools.sas",
+  "source_blob_sha": "99150060ff11b00432a2936662a0112d21f01de8",
+  "source_commit": "5748ebe4bf89ccd578fa6d5cd7fcb474b3fc8258",
+  "notes": "vbsZip/vbsUnzip/example definitions unmodified; caller exercises vbsZip's missing-argument guard"
+}
