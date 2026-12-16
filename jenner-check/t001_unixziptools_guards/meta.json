@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_unixziptools_guards",
+  "source_file": "macros/unixziptools.sas",
+  "source_blob_sha": "bd5f7ee95b73221b7a10421a78f7ddfc31836672",
+  "source_commit": "5748ebe4bf89ccd578fa6d5cd7fcb474b3fc8258",
+  "notes": "UnixZip/UnixUnZip definitions unmodified; caller exercises the missing-argument guard clauses"
+}
